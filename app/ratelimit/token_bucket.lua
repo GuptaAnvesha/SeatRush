@@ -1,0 +1,36 @@
+-- token_bucket.lua: a token-bucket rate limiter, one bucket per key.
+--
+-- YOU-WRITE (PLAN.md, Phase 5). Tests: tests/test_token_bucket.py.
+--
+-- KEYS[1]  the bucket, e.g. "rl:user:u-123". A HASH with fields:
+--            tokens  how many tokens the bucket held at `ts` (may be fractional)
+--            ts      when that was, in milliseconds
+--
+-- ARGV[1]  capacity: the most tokens the bucket can hold (the allowed burst)
+-- ARGV[2]  refill rate, in tokens per second
+-- ARGV[3]  cost of this request, in tokens (normally 1)
+--
+-- Returns a two-element array: { allowed, retry_after_ms }
+--   allowed         1 if the request may proceed, 0 if it is rejected
+--   retry_after_ms  0 when allowed; otherwise how long until enough tokens
+--                   will have been refilled, rounded up to a whole millisecond
+--
+-- Spec
+--   1. Read the current time from Redis itself (the TIME command), not from
+--      the caller. All API replicas then share one clock.
+--   2. A bucket that does not exist yet is full.
+--   3. Refill: tokens = min(capacity, tokens + elapsed_seconds * rate).
+--   4. If tokens >= cost: subtract the cost and allow.
+--      Otherwise reject, leaving the tokens as they are.
+--   5. Store tokens and ts back. Set an expiry on the key so idle buckets
+--      disappear: the time a bucket needs to refill completely is enough.
+--
+-- Hints (read only when stuck)
+--   TIME returns { seconds, microseconds } as strings.
+--   HMGET returns false for missing fields.
+--   Redis converts Lua numbers in replies to integers, truncating the
+--   fraction: use math.ceil for retry_after_ms and return integers.
+--   Why does a rejected request not consume tokens? What would a client that
+--   retries in a tight loop do to its own bucket if it did?
+
+return redis.error_reply("NOT_IMPLEMENTED: YOU-WRITE app/ratelimit/token_bucket.lua")

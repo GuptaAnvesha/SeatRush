@@ -1,0 +1,28 @@
+-- reserve.lua: atomically take one seat out of the available set and record a hold.
+--
+-- YOU-WRITE (PLAN.md, Phase 4). Tests: tests/test_redis_booking.py.
+--
+-- KEYS[1]  ev:<E>:available   SET   of seat ids
+-- KEYS[2]  ev:<E>:holds       ZSET  seat id -> expiry (epoch milliseconds)
+-- KEYS[3]  ev:<E>:owners      HASH  seat id -> owner token ("user_id|hold_id")
+--
+-- ARGV[1]  seat id to reserve, or "" for "any seat"
+-- ARGV[2]  owner token
+-- ARGV[3]  expiry, epoch milliseconds
+--
+-- Returns the reserved seat id, or false (nil in Python) if nothing was reserved.
+--
+-- Spec
+--   Specific seat: if the seat is in the available set, remove it, add it to
+--   the holds ZSET with the expiry as score, record the owner, return the id.
+--   If it is not in the available set, change nothing and return false.
+--
+--   Any seat: take an arbitrary member out of the available set and record
+--   the hold the same way. If the set is empty, return false.
+--
+-- Hints (read only when stuck)
+--   SREM returns how many members it removed. SPOP removes and returns one.
+--   Everything in ARGV is a string; ZADD needs the score as its own argument.
+--   Why is it safe to do three writes here without MULTI/EXEC or a lock?
+
+return redis.error_reply("NOT_IMPLEMENTED: YOU-WRITE app/redis/reserve.lua")

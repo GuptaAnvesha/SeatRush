@@ -1,0 +1,2 @@
+# Installed on the host (not in the image): pip install -r requirements-loadtest.txt
+locust>=2.31

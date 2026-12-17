@@ -1,0 +1,166 @@
+name: seatrush
+
+# Shared by every Python service. Values in ${...} can be overridden from the
+# shell, which is how tools\bench.ps1 switches strategy between runs.
+x-app-env: &app-env
+  DATABASE_URL: postgresql+asyncpg://seatrush:seatrush@postgres:5432/seatrush
+  REDIS_URL: redis://redis:6379/0
+  PAYMENT_URL: http://payment:8001
+  BOOKING_STRATEGY: ${BOOKING_STRATEGY:-naive}
+  ADMISSION_REQUIRED: ${ADMISSION_REQUIRED:-false}
+  ADMISSION_SECRET: ${ADMISSION_SECRET:-dev-only-secret-change-me}
+  ADMIT_PER_SECOND: ${ADMIT_PER_SECOND:-50}
+  RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
+  MAX_CONCURRENCY: ${MAX_CONCURRENCY:-200}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+  HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-120}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: seatrush
+      POSTGRES_PASSWORD: seatrush
+      POSTGRES_DB: seatrush
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seatrush -d seatrush"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # No persistence on purpose: a restart loses everything, and reconciliation
+  # has to rebuild it from Postgres (Phase 4 and the restart-redis chaos test).
+  redis:
+    image: redis:7
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # One-shot: applies migrations and exits. Everything else waits for it to
+  # succeed, so replicas never race to migrate (docs/adr/0001).
+  migrate:
+    build: .
+    image: seatrush-app
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  payment:
+    image: seatrush-app
+    command: ["uvicorn", "payment_mock.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      PAYMENT_LATENCY_MS: ${PAYMENT_LATENCY_MS:-50}
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0}
+      PAYMENT_TIMEOUT_RATE: ${PAYMENT_TIMEOUT_RATE:-0}
+    ports:
+      - "8001:8001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz', timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: seatrush-app
+    # --timeout-graceful-shutdown: on SIGTERM, stop accepting connections and
+    # let in-flight requests finish before exiting.
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --timeout-graceful-shutdown
+      - "20"
+    environment: *app-env
+    expose:
+      - "8000"
+    deploy:
+      replicas: ${API_REPLICAS:-3}
+    stop_grace_period: 30s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      payment:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  worker:
+    image: seatrush-app
+    command: ["python", "-m", "worker.main"]
+    environment: *app-env
+    stop_grace_period: 15s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # The only public entry point: http://localhost:8000
+  nginx:
+    image: nginx:1.28
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Observability is opt-in: docker compose --profile obs up -d
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["obs"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["obs"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:

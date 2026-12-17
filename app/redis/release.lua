@@ -1,0 +1,30 @@
+-- release.lua: atomically give a held seat back to the available set.
+--
+-- YOU-WRITE (PLAN.md, Phase 4). Tests: tests/test_redis_booking.py.
+--
+-- KEYS[1]  ev:<E>:available   SET
+-- KEYS[2]  ev:<E>:holds       ZSET  seat id -> expiry (epoch milliseconds)
+-- KEYS[3]  ev:<E>:owners      HASH  seat id -> owner token
+--
+-- ARGV[1]  seat id
+-- ARGV[2]  owner token, or "" to release whoever holds it (the reaper)
+-- ARGV[3]  "expired before" time in epoch ms, or "" for no time condition
+--
+-- Returns 1 if the seat was released, 0 if nothing changed.
+--
+-- Spec
+--   Return 0 without changing anything when:
+--     - the seat is not in the holds ZSET, or
+--     - ARGV[2] is not "" and the recorded owner is a different token, or
+--     - ARGV[3] is not "" and the hold's expiry is later than ARGV[3].
+--   Otherwise remove the seat from holds and owners, add it to available,
+--   and return 1.
+--
+-- Hints (read only when stuck)
+--   ZSCORE returns false for a missing member, and a string for a present one:
+--   use tonumber() before comparing.
+--   The third condition exists for the reaper. It lists expired holds, then
+--   releases them one by one. What could happen to a seat between those two
+--   steps, and what would go wrong without the time check?
+
+return redis.error_reply("NOT_IMPLEMENTED: YOU-WRITE app/redis/release.lua")

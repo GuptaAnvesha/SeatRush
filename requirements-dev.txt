@@ -1,0 +1,4 @@
+# Test and lint dependencies. Exact versions are pinned in constraints.txt.
+pytest>=8
+pytest-asyncio>=0.26
+ruff>=0.6

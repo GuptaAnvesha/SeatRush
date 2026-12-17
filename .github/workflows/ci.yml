@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: seatrush
+          POSTGRES_PASSWORD: seatrush
+          POSTGRES_DB: seatrush
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U seatrush -d seatrush"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://seatrush:seatrush@localhost:5432/seatrush
+      REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -c constraints.txt -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      # Tests marked you_write cover the files the owner writes by hand and
+      # fail until those exist. Delete the -m filter once they are all written.
+      - name: Test
+        run: pytest -m "not you_write"
