@@ -44,9 +44,19 @@ def _sell_to_someone_else(seat_id: int):
 
 
 async def _pay(session, hold_id, user="u1", key=None):
-    return await pay_hold(
-        session, hold_id=hold_id, user_id=user, idempotency_key=key or str(uuid.uuid4())
-    )
+    """Pay like one HTTP request does: with a fresh session of its own.
+
+    The test's `session` is used for status reads between payments, and those
+    reads leave a transaction open on it. `pay_hold` manages its own
+    transactions, so it must not be handed that session.
+    """
+    async with SessionLocal() as request_session:
+        return await pay_hold(
+            request_session,
+            hold_id=hold_id,
+            user_id=user,
+            idempotency_key=key or str(uuid.uuid4()),
+        )
 
 
 async def test_successful_payment_confirms_everything(session, payments):
